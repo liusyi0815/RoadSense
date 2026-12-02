@@ -1,0 +1,11 @@
+.gradle/
+build/
+/local.properties
+.idea/
+*.iml
+.kotlin/
+/captures
+
+# Old Kotlin copy left over from the first draft, and built APKs
+/RoadSense/
+*.apk
