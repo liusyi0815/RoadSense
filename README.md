@@ -1,6 +1,6 @@
 # RoadSense
 
-蒐集路面影像、相機 FPS、震動（加速度計/陀螺儀）與 GPS 的 Android APP（大專生研究計畫）。
+蒐集路面影像、相機 FPS、震動（加速度計/陀螺儀）與 GPS 的 Android APP。
 
 - 資料蒐集規則：[docs/SPEC.md](docs/SPEC.md)
 - 規則數值：`app/src/main/java/com/roadsense/collector/RecordingConfig.java`
