@@ -24,7 +24,7 @@ collector/
 ├── sensor/ImuRecorder.java    加速度計/陀螺儀 → acc.csv / gyro.csv、震動 RMS
 ├── location/GpsRecorder.java  GPS → gps.csv
 └── session/                   session 資料夾、meta.json、背景 CSV 寫入
-res/layout/activity_main.xml   畫面版面（橫向）
+res/layout/activity_main.xml   畫面版面（直向）
 ```
 
 ## 取出資料

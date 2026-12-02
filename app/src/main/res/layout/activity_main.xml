@@ -35,17 +35,35 @@
         tools:textColor="#81C784"
         tools:visibility="visible" />
 
-    <!-- 右側：計時 + 錄製按鈕 -->
+    <!-- 底部置中：訊息 + 計時 + 錄製按鈕（直向） -->
     <LinearLayout
         android:id="@+id/controls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical|end"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
+        android:layout_marginBottom="32dp"
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:visibility="gone"
         tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/message"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_panel"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone"
+            tools:text="Session 20261202_143015"
+            tools:visibility="visible" />
 
         <TextView
             android:id="@+id/timer"
@@ -72,23 +90,6 @@
             android:textSize="18sp" />
     </LinearLayout>
 
-    <!-- 底部：訊息 -->
-    <TextView
-        android:id="@+id/message"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_margin="12dp"
-        android:background="@drawable/bg_panel"
-        android:paddingStart="10dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="6dp"
-        android:textColor="#FFFFFF"
-        android:textSize="13sp"
-        android:visibility="gone"
-        tools:text="Session 20261202_143015"
-        tools:visibility="visible" />
 
     <!-- 沒有相機權限時 -->
     <LinearLayout

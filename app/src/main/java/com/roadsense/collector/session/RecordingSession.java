@@ -69,7 +69,7 @@ public class RecordingSession {
         try {
             JSONObject root = new JSONObject();
             root.put("session_id", id);
-            root.put("app_version", "0.1.0");
+            root.put("app_version", "0.2.0");
             root.put("start_wall_ms", startWallMs);
             root.put("start_wall_iso", isoUtc(startWallMs));
             root.put("start_elapsed_ns", startElapsedNs);

@@ -158,7 +158,8 @@ public class CameraRecorder {
 
         ResolutionSelector resolution = new ResolutionSelector.Builder()
                 .setResolutionStrategy(new ResolutionStrategy(
-                        new Size(RecordingConfig.ANALYSIS_WIDTH, RecordingConfig.ANALYSIS_HEIGHT),
+                        // APP 鎖直向：CameraX 以「旋轉後」的方向比對解析度，所以寬高對調（720x1280）。
+                        new Size(RecordingConfig.ANALYSIS_HEIGHT, RecordingConfig.ANALYSIS_WIDTH),
                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                 .build();
 

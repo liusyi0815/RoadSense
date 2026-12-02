@@ -7,7 +7,10 @@ public final class RecordingConfig {
     private RecordingConfig() {}
 
     // ---- 相機 ----
-    /** ImageAnalysis 目標解析度（實際會選最接近的支援解析度）。 */
+    /**
+     * ImageAnalysis 目標解析度（長邊 x 短邊，實際會選最接近的支援解析度）。
+     * APP 鎖直向，存下的 JPEG 會轉正成直的（短邊為寬）。
+     */
     public static final int ANALYSIS_WIDTH = 1280;
     public static final int ANALYSIS_HEIGHT = 720;
 
