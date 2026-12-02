@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- tools:* 屬性只影響 Android Studio 預覽，不會進到 APP 裡。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <!-- 相機預覽 -->
+    <androidx.camera.view.PreviewView
+        android:id="@+id/preview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        tools:background="#37474F"
+        tools:visibility="visible" />
+
+    <!-- 左上：即時數值 -->
+    <TextView
+        android:id="@+id/stats"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="12dp"
+        android:background="@drawable/bg_panel"
+        android:fontFamily="monospace"
+        android:lineSpacingExtra="2dp"
+        android:maxWidth="340dp"
+        android:padding="12dp"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:visibility="gone"
+        tools:text="FPS       30 / 30\n解析度    1280x720\n震動 RMS  0.412 m/s²\nIMU       acc 100 Hz · gyro 100 Hz\nGPS       42.5 km/h · ±4 m\n影像      236 張\n剩餘空間  48213 MB"
+        tools:textColor="#81C784"
+        tools:visibility="visible" />
+
+    <!-- 右側：計時 + 錄製按鈕 -->
+    <LinearLayout
+        android:id="@+id/controls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|end"
+        android:layout_marginEnd="16dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:fontFamily="monospace"
+            android:textColor="#E57373"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="● REC 00:01:58"
+            tools:visibility="visible" />
+
+        <Button
+            android:id="@+id/recordButton"
+            android:layout_width="96dp"
+            android:layout_height="96dp"
+            android:background="@drawable/bg_record_start"
+            android:text="開始"
+            tools:background="@drawable/bg_record_stop"
+            tools:text="停止"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp" />
+    </LinearLayout>
+
+    <!-- 底部：訊息 -->
+    <TextView
+        android:id="@+id/message"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="12dp"
+        android:background="@drawable/bg_panel"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone"
+        tools:text="Session 20261202_143015"
+        tools:visibility="visible" />
+
+    <!-- 沒有相機權限時 -->
+    <LinearLayout
+        android:id="@+id/permissionPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="24dp"
+        tools:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="需要相機權限才能蒐集路面影像"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/permissionButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="允許權限" />
+    </LinearLayout>
+</FrameLayout>

@@ -1,0 +1,42 @@
+package com.roadsense.collector;
+
+/**
+ * 所有資料蒐集規則集中在這裡。改這裡的數值時，請同步更新 docs/SPEC.md。
+ */
+public final class RecordingConfig {
+    private RecordingConfig() {}
+
+    // ---- 相機 ----
+    /** ImageAnalysis 目標解析度（實際會選最接近的支援解析度）。 */
+    public static final int ANALYSIS_WIDTH = 1280;
+    public static final int ANALYSIS_HEIGHT = 720;
+
+    /** 目標相機幀率；會從裝置支援的 AE FPS 範圍挑最接近的。 */
+    public static final int TARGET_FPS = 30;
+
+    /** 每隔多久存一張 JPEG（毫秒）。500 = 每秒 2 張。 */
+    public static final long IMAGE_SAVE_INTERVAL_MS = 500L;
+
+    public static final int JPEG_QUALITY = 90;
+
+    /** 等待寫入的影像超過這個數量時，略過新的存檔（避免記憶體爆掉）。 */
+    public static final int MAX_PENDING_IMAGE_SAVES = 5;
+
+    // ---- IMU ----
+    /** 加速度計 / 陀螺儀取樣週期（微秒）。10_000 = 100 Hz。 */
+    public static final int IMU_SAMPLING_PERIOD_US = 10_000;
+
+    // ---- GPS ----
+    public static final long GPS_INTERVAL_MS = 1_000L;
+
+    // ---- 儲存空間 ----
+    /** 剩餘空間低於此值不允許開始錄製。 */
+    public static final long MIN_FREE_MB_TO_START = 500L;
+
+    /** 錄製中剩餘空間低於此值自動停止。 */
+    public static final long MIN_FREE_MB_WHILE_RECORDING = 200L;
+
+    // ---- 即時統計 ----
+    /** FPS、震動 RMS、取樣率等即時指標的統計視窗。 */
+    public static final long STATS_WINDOW_MS = 1_000L;
+}
