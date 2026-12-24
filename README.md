@@ -27,8 +27,8 @@ collector/
 res/layout/activity_main.xml   畫面版面（直向）
 ```
 
-## 取出資料
+## 檔案路徑
 ```
-adb pull /sdcard/Android/data/com.roadsense.collector/files/sessions
+內部共用儲存空間/Android/data/com.roadsense.collector/files/sessions/
 ```
 或 Android Studio → View → Tool Windows → **Device Explorer**。
