@@ -1,8 +1,6 @@
 package com.roadsense.collector.camera;
 
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.Matrix;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.os.SystemClock;
@@ -35,37 +33,35 @@ import com.roadsense.collector.session.RecordingSession;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.List;
-import java.util.Locale;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 後鏡頭預覽 + ImageAnalysis。
  * - 每一格：計算 FPS；錄製中寫入 frames.csv。
- * - 每 IMAGE_SAVE_INTERVAL_MS：抽一格存成 JPEG。
+ * - 錄製中每一格都交給 VideoEncoder 編成影片。
  */
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 public class CameraRecorder {
     private static final String TAG = "CameraRecorder";
+    private static final long ENCODER_RETRY_NS = 1_000_000_000L;
 
     /** 即時統計（不可變）。 */
     public static final class Stats {
         public final float fps;
-        public final int savedImages;
-        public final int droppedImages;
+        /** 已錄進影片的秒數與略過的影格數。 */
+        public final double videoSec;
+        public final int droppedFrames;
         public final String frameSize;
         public final String error;
 
-        public Stats(float fps, int savedImages, int droppedImages, String frameSize, String error) {
+        public Stats(float fps, double videoSec, int droppedFrames, String frameSize, String error) {
             this.fps = fps;
-            this.savedImages = savedImages;
-            this.droppedImages = droppedImages;
+            this.videoSec = videoSec;
+            this.droppedFrames = droppedFrames;
             this.frameSize = frameSize;
             this.error = error;
         }
@@ -75,22 +71,25 @@ public class CameraRecorder {
     private static final class SessionState {
         final RecordingSession session;
         long frameIdx = 0L;
-        long lastSaveNs = 0L;
         long lastFpsRowNs = 0L;
-        final AtomicInteger saved = new AtomicInteger(0);
-        final AtomicInteger dropped = new AtomicInteger(0);
+        /** 收到第一格、知道實際尺寸後才建立。 */
+        volatile VideoEncoder encoder;
+        volatile String startError;
+        long lastEncoderTryNs = 0L;
 
         SessionState(RecordingSession session) {
             this.session = session;
+        }
+
+        String error() {
+            VideoEncoder enc = encoder;
+            return startError != null ? startError : (enc != null ? enc.getError() : null);
         }
     }
 
     private final Context context;
     private final ExecutorService analysisExecutor =
             Executors.newSingleThreadExecutor(r -> new Thread(r, "cam-analysis"));
-    private final ExecutorService saveExecutor =
-            Executors.newSingleThreadExecutor(r -> new Thread(r, "cam-save"));
-    private final AtomicInteger pendingSaves = new AtomicInteger(0);
     private final MutableLiveData<Stats> stats = new MutableLiveData<>(new Stats(0f, 0, 0, "", null));
 
     private volatile SessionState state;
@@ -116,18 +115,20 @@ public class CameraRecorder {
         state = new SessionState(session);
     }
 
-    /** 停止寫入，等待尚未寫完的 JPEG（最多 3 秒），回傳這次錄製的相機資訊。請在背景執行緒呼叫。 */
+    /** 停止錄影並等影片檔寫完，回傳這次錄製的相機資訊。請在背景執行緒呼叫。 */
     public JSONObject detach() {
         SessionState st = state;
         state = null;
-        long deadline = SystemClock.elapsedRealtime() + 3_000;
-        while (pendingSaves.get() > 0 && SystemClock.elapsedRealtime() < deadline) {
+        if (st != null) {
             try {
-                Thread.sleep(20);
+                // 等正在處理的那一格做完，之後不會再有 encode()
+                analysisExecutor.submit(() -> { }).get();
+            } catch (ExecutionException e) {
+                Log.e(TAG, "drain failed", e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                break;
             }
+            if (st.encoder != null) st.encoder.finish();
         }
         return describe(st);
     }
@@ -158,8 +159,8 @@ public class CameraRecorder {
 
         ResolutionSelector resolution = new ResolutionSelector.Builder()
                 .setResolutionStrategy(new ResolutionStrategy(
-                        // APP 鎖直向：CameraX 以「旋轉後」的方向比對解析度，所以寬高對調（720x1280）。
-                        new Size(RecordingConfig.ANALYSIS_HEIGHT, RecordingConfig.ANALYSIS_WIDTH),
+                        // 以感光元件的方向（橫向）指定，不是轉正後的方向；寫反的話手機會挑到更大的尺寸。
+                        new Size(RecordingConfig.VIDEO_WIDTH, RecordingConfig.VIDEO_HEIGHT),
                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                 .build();
 
@@ -167,7 +168,7 @@ public class CameraRecorder {
         ImageAnalysis.Builder analysisBuilder = new ImageAnalysis.Builder()
                 .setResolutionSelector(resolution)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888);
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888);
         Range<Integer> range = fpsRange;
         if (range != null) {
             new Camera2Interop.Extender<>(previewBuilder)
@@ -212,32 +213,24 @@ public class CameraRecorder {
         SessionState st = state;
         if (st != null) {
             long idx = st.frameIdx++;
-            String savedName = "";
-            long intervalNs = RecordingConfig.IMAGE_SAVE_INTERVAL_MS * 1_000_000L;
-            if (recvNs - st.lastSaveNs >= intervalNs) {
-                st.lastSaveNs = recvNs;
-                if (pendingSaves.get() >= RecordingConfig.MAX_PENDING_IMAGE_SAVES) {
-                    st.dropped.incrementAndGet();
-                } else {
-                    String name = String.format(Locale.US, "%08d_%d.jpg", idx, camTs);
-                    savedName = "images/" + name;
-                    Bitmap bitmap = image.toBitmap();
-                    int rotation = image.getImageInfo().getRotationDegrees();
-                    pendingSaves.incrementAndGet();
-                    saveExecutor.execute(() -> {
-                        try {
-                            saveJpeg(bitmap, rotation, new File(st.session.imagesDir, name));
-                            st.saved.incrementAndGet();
-                        } catch (Exception e) {
-                            Log.e(TAG, "save failed", e);
-                        } finally {
-                            pendingSaves.decrementAndGet();
-                        }
-                    });
+            // 編碼器偶爾會因系統忙碌而啟動失敗，每秒重試，不要讓整段錄影都沒有影片
+            if (st.encoder == null && recvNs - st.lastEncoderTryNs >= ENCODER_RETRY_NS) {
+                st.lastEncoderTryNs = recvNs;
+                try {
+                    st.encoder = new VideoEncoder(st.session, image.getWidth(), image.getHeight(),
+                            image.getImageInfo().getRotationDegrees());
+                    st.startError = null;
+                } catch (Exception e) {
+                    Log.e(TAG, "encoder start failed", e);
+                    st.startError = "無法開始錄影：" + e.getMessage();
                 }
             }
-            st.session.frames.writeLine(idx + "," + camTs + "," + recvNs + ","
-                    + image.getWidth() + "," + image.getHeight() + "," + savedName);
+            if (st.encoder != null) {
+                st.encoder.encode(image, idx, camTs, recvNs);
+            } else {
+                st.session.frames.writeLine(
+                        VideoEncoder.csvPrefix(idx, camTs, recvNs, image.getWidth(), image.getHeight()) + ",");
+            }
             if (recvNs - st.lastFpsRowNs >= RecordingConfig.STATS_WINDOW_MS * 1_000_000L) {
                 st.lastFpsRowNs = recvNs;
                 st.session.fps.writeLine(recvNs + "," + fps);
@@ -252,12 +245,13 @@ public class CameraRecorder {
     }
 
     private void publishStats(float fps, SessionState st) {
+        VideoEncoder enc = st != null ? st.encoder : null;
         stats.postValue(new Stats(
                 fps,
-                st != null ? st.saved.get() : 0,
-                st != null ? st.dropped.get() : 0,
+                enc != null ? enc.getDurationSec() : 0,
+                enc != null ? enc.getDroppedFrames() : 0,
                 frameSize,
-                error));
+                error != null ? error : (st != null ? st.error() : null)));
     }
 
     /** 回傳過去 STATS_WINDOW_MS 內收到的影格數換算成每秒。 */
@@ -266,21 +260,6 @@ public class CameraRecorder {
         long windowNs = RecordingConfig.STATS_WINDOW_MS * 1_000_000L;
         while (!recvTimes.isEmpty() && nowNs - recvTimes.peekFirst() > windowNs) recvTimes.removeFirst();
         return (int) (recvTimes.size() * 1000L / RecordingConfig.STATS_WINDOW_MS);
-    }
-
-    private static void saveJpeg(Bitmap bitmap, int rotationDegrees, File file) throws IOException {
-        Bitmap out = bitmap;
-        if (rotationDegrees != 0) {
-            Matrix m = new Matrix();
-            m.postRotate(rotationDegrees);
-            out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
-            bitmap.recycle();
-        }
-        try (FileOutputStream fos = new FileOutputStream(file)) {
-            out.compress(Bitmap.CompressFormat.JPEG, RecordingConfig.JPEG_QUALITY, fos);
-        } finally {
-            out.recycle();
-        }
     }
 
     public JSONObject describe() {
@@ -294,10 +273,14 @@ public class CameraRecorder {
             o.put("timestamp_source", timestampSource);
             Range<Integer> range = fpsRange;
             o.put("ae_fps_range", range != null ? range.toString() : JSONObject.NULL);
-            o.put("analysis_size", frameSize);
+            o.put("video_size", frameSize);
             if (st != null) {
-                o.put("images_saved", st.saved.get());
-                o.put("images_dropped", st.dropped.get());
+                VideoEncoder enc = st.encoder;
+                o.put("video_frames", enc != null ? enc.getEncodedFrames() : 0);
+                o.put("video_frames_dropped", enc != null ? enc.getDroppedFrames() : 0);
+                o.put("video_duration_s", enc != null ? enc.getDurationSec() : 0);
+                String err = st.error();
+                if (err != null) o.put("video_error", err);
             }
         } catch (JSONException ignored) {
         }

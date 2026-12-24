@@ -31,7 +31,7 @@
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:visibility="gone"
-        tools:text="FPS       30 / 30\n解析度    1280x720\n震動 RMS  0.412 m/s²\nIMU       acc 100 Hz · gyro 100 Hz\nGPS       42.5 km/h · ±4 m\n影像      236 張\n剩餘空間  48213 MB"
+        tools:text="FPS       30 / 30\n解析度    1280x960\n震動 RMS  0.412 m/s²\n加速度    100 Hz · 角速度 100 Hz\n羅盤      135° 東南\nGPS       42.5 km/h · ±4 m\n影片      118 秒\n剩餘空間  48213 MB"
         tools:textColor="#81C784"
         tools:visibility="visible" />
 

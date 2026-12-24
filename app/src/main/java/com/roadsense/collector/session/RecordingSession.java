@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.SystemClock;
 
+import com.roadsense.collector.BuildConfig;
 import com.roadsense.collector.RecordingConfig;
 
 import org.json.JSONException;
@@ -27,7 +28,6 @@ import java.util.TimeZone;
 public class RecordingSession {
     public final String id;
     public final File dir;
-    public final File imagesDir;
 
     public final long startWallMs = System.currentTimeMillis();
     public final long startElapsedNs = SystemClock.elapsedRealtimeNanos();
@@ -36,18 +36,17 @@ public class RecordingSession {
     public final AsyncCsvWriter fps;
     public final AsyncCsvWriter acc;
     public final AsyncCsvWriter gyro;
+    public final AsyncCsvWriter compass;
     public final AsyncCsvWriter gps;
 
     private RecordingSession(String id, File dir) throws IOException {
         this.id = id;
         this.dir = dir;
-        this.imagesDir = new File(dir, "images");
-        //noinspection ResultOfMethodCallIgnored
-        imagesDir.mkdirs();
-        frames = new AsyncCsvWriter(new File(dir, "frames.csv"), "frame_idx,cam_ts_ns,recv_ns,width,height,saved_file");
+        frames = new AsyncCsvWriter(new File(dir, "frames.csv"), "frame_idx,cam_ts_ns,recv_ns,width,height,video_file,video_time_s");
         fps = new AsyncCsvWriter(new File(dir, "fps.csv"), "t_ns,fps");
         acc = new AsyncCsvWriter(new File(dir, "acc.csv"), "t_ns,ax,ay,az");
         gyro = new AsyncCsvWriter(new File(dir, "gyro.csv"), "t_ns,gx,gy,gz");
+        compass = new AsyncCsvWriter(new File(dir, "compass.csv"), "t_ns,heading_deg,mx,my,mz,accuracy");
         gps = new AsyncCsvWriter(new File(dir, "gps.csv"), "t_ns,utc_ms,lat,lon,alt_m,speed_mps,bearing_deg,h_acc_m");
     }
 
@@ -69,7 +68,7 @@ public class RecordingSession {
         try {
             JSONObject root = new JSONObject();
             root.put("session_id", id);
-            root.put("app_version", "0.2.0");
+            root.put("app_version", BuildConfig.VERSION_NAME);
             root.put("start_wall_ms", startWallMs);
             root.put("start_wall_iso", isoUtc(startWallMs));
             root.put("start_elapsed_ns", startElapsedNs);
@@ -89,10 +88,11 @@ public class RecordingSession {
 
             JSONObject config = new JSONObject();
             config.put("target_fps", RecordingConfig.TARGET_FPS);
-            config.put("analysis_size_requested", RecordingConfig.ANALYSIS_WIDTH + "x" + RecordingConfig.ANALYSIS_HEIGHT);
-            config.put("image_save_interval_ms", RecordingConfig.IMAGE_SAVE_INTERVAL_MS);
-            config.put("jpeg_quality", RecordingConfig.JPEG_QUALITY);
+            config.put("video_size_requested", RecordingConfig.VIDEO_WIDTH + "x" + RecordingConfig.VIDEO_HEIGHT);
+            config.put("video_bit_rate", RecordingConfig.VIDEO_BIT_RATE);
+            config.put("video_segment_ms", RecordingConfig.VIDEO_SEGMENT_MS);
             config.put("imu_sampling_period_us", RecordingConfig.IMU_SAMPLING_PERIOD_US);
+            config.put("compass_sampling_period_us", RecordingConfig.COMPASS_SAMPLING_PERIOD_US);
             config.put("gps_interval_ms", RecordingConfig.GPS_INTERVAL_MS);
             root.put("config", config);
 
@@ -101,6 +101,7 @@ public class RecordingSession {
             rows.put("fps", fps.getRowCount());
             rows.put("acc", acc.getRowCount());
             rows.put("gyro", gyro.getRowCount());
+            rows.put("compass", compass.getRowCount());
             rows.put("gps", gps.getRowCount());
             root.put("rows", rows);
 
@@ -121,6 +122,7 @@ public class RecordingSession {
         fps.close();
         acc.close();
         gyro.close();
+        compass.close();
         gps.close();
     }
 

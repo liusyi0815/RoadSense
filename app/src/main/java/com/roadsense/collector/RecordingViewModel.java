@@ -20,6 +20,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -207,18 +208,24 @@ public class RecordingViewModel extends AndroidViewModel {
         gps.setSession(null);
         state.setValue(current().withBusy(true));
         io.execute(() -> {
-            int saved = 0;
+            double videoSec = 0;
+            String videoError = null;
             try {
                 JSONObject camInfo = camera.detach();
-                saved = camInfo.optInt("images_saved");
+                videoSec = camInfo.optDouble("video_duration_s", 0);
+                videoError = camInfo.has("video_error") ? camInfo.optString("video_error") : null;
                 s.closeWriters();
                 s.writeMeta(metaSections(camInfo), System.currentTimeMillis());
             } catch (Exception e) {
                 Log.e(TAG, "finish session failed", e);
             }
-            String msg = reason != null ? reason : "已儲存 " + s.id + "（" + saved + " 張影像）";
+            String msg = reason != null ? reason
+                    : String.format(Locale.US, "已儲存 %s（影片 %.0f 秒）", s.id, videoSec);
+            if (videoError != null) msg += "\n警告：" + videoError;
+            else if (videoSec <= 0) msg += "\n警告：沒有錄到影片";
+            String finalMsg = msg;
             long free = freeMb();
-            main.post(() -> state.setValue(new RecordingState(false, false, s.id, 0, free, msg)));
+            main.post(() -> state.setValue(new RecordingState(false, false, s.id, 0, free, finalMsg)));
         });
     }
 

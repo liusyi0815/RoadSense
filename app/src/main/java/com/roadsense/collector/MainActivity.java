@@ -147,11 +147,12 @@ public class MainActivity extends ComponentActivity {
         sb.append(String.format(Locale.US, "FPS       %.0f / %d%n", c.fps, RecordingConfig.TARGET_FPS));
         sb.append("解析度    ").append(c.frameSize.isEmpty() ? "—" : c.frameSize).append('\n');
         sb.append(String.format(Locale.US, "震動 RMS  %.3f m/s²%n", i.vibrationRms));
-        sb.append("IMU       acc ").append(i.accHz).append(" Hz · gyro ")
+        sb.append("加速度    ").append(i.accHz).append(" Hz · 角速度 ")
                 .append(i.hasGyro ? i.gyroHz + " Hz" : "無").append('\n');
+        sb.append("羅盤      ").append(headingText(i.headingDeg)).append('\n');
         sb.append("GPS       ").append(gpsText(g)).append('\n');
-        sb.append("影像      ").append(c.savedImages).append(" 張");
-        if (c.droppedImages > 0) sb.append("（略過 ").append(c.droppedImages).append("）");
+        sb.append(String.format(Locale.US, "影片      %.0f 秒", c.videoSec));
+        if (c.droppedFrames > 0) sb.append("（略過 ").append(c.droppedFrames).append(" 格）");
         sb.append('\n');
         sb.append("剩餘空間  ").append(recState.freeMb).append(" MB");
         if (c.error != null) sb.append('\n').append(c.error);
@@ -160,6 +161,12 @@ public class MainActivity extends ComponentActivity {
         // FPS 達目標 80% 且 GPS 已定位 → 綠色；否則整塊變橘色提醒
         boolean ok = c.fps >= RecordingConfig.TARGET_FPS * 0.8f && g.hasFix;
         statsView.setTextColor(ok ? COLOR_OK : COLOR_WARN);
+    }
+
+    private static String headingText(Float deg) {
+        if (deg == null) return "無";
+        String[] names = {"北", "東北", "東", "東南", "南", "西南", "西", "西北"};
+        return String.format(Locale.US, "%.0f° %s", deg, names[Math.round(deg / 45f) % 8]);
     }
 
     private static String gpsText(GpsRecorder.Stats g) {

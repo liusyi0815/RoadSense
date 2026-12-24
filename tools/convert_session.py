@@ -22,9 +22,10 @@ from openpyxl.styles import Font
 EXCEL_MAX_ROWS = 1_048_575  # 扣掉標題列
 TAIWAN = timedelta(hours=8)
 TIME_FMT = "yyyy-mm-dd hh:mm:ss.000"
-TEXT_COLUMNS = {"saved_file"}
+TEXT_COLUMNS = {"saved_file", "video_file"}
 # 各檔案用來對齊的時間欄位
-TIME_COLUMN = {"acc": "t_ns", "gyro": "t_ns", "gps": "t_ns", "fps": "t_ns", "frames": "cam_ts_ns"}
+TIME_COLUMN = {"acc": "t_ns", "gyro": "t_ns", "gps": "t_ns", "fps": "t_ns", "compass": "t_ns",
+               "frames": "cam_ts_ns"}
 
 
 class Source:
@@ -45,6 +46,11 @@ class Source:
             return self.zip.read(self.base + name).decode("utf-8-sig")
         return Path(self.base + name).read_text(encoding="utf-8-sig")
 
+    def has(self, name):
+        if self.zip:
+            return self.base + name in self.zip.namelist()
+        return Path(self.base + name).exists()
+
     def table(self, name):
         rows = list(csv.reader(io.StringIO(self.text(name + ".csv"))))
         header, body = rows[0], [r for r in rows[1:] if len(r) == len(rows[0])]
@@ -64,7 +70,8 @@ def convert(path):
     src = Source(path)
     meta = json.loads(src.text("meta.json"))
     start_ns = meta["start_elapsed_ns"]
-    tables = {n: src.table(n) for n in ("gps", "fps", "frames", "acc", "gyro")}
+    names = ("gps", "fps", "frames", "acc", "gyro", "compass")  # 0.2.0 以前沒有 compass
+    tables = {n: src.table(n) for n in names if src.has(n + ".csv")}
 
     # UTC 毫秒 = t_ns / 1e6 + offset。有 GPS 就用 GPS 時間，否則用手機時鐘。
     phone_offset = meta["start_wall_ms"] - start_ns / 1e6
@@ -112,18 +119,41 @@ def convert(path):
         bins.setdefault((ns - start_ns) // 10**9, []).append((vertical, total2))
 
     f_head, f_rows, f_ns = tables["frames"]
-    s = f_head.index("saved_file")
-    photos = {}
+    is_video = "video_file" in f_head
+    s = f_head.index("video_file" if is_video else "saved_file")
+    media = {}  # 第幾秒 -> 影片檔與影片內秒數；舊版錄影則是照片檔名
     for r, ns in zip(f_rows, f_ns):
-        if r[s]:
-            photos.setdefault(max(0, (ns - start_ns) // 10**9), []).append(r[s].split("/")[-1])
+        if not r[s]:
+            continue
+        sec = max(0, (ns - start_ns) // 10**9)
+        if is_video:
+            media.setdefault(sec, [r[s], round(float(r[f_head.index("video_time_s")]), 2)])
+        else:
+            media.setdefault(sec, []).append(r[s].split("/")[-1])
+    media_head = ["影片檔", "影片第幾秒"] if is_video else ["照片1", "照片2", "照片3"]
+
+    headings = {}
+    if "compass" in tables:
+        c_head, c_rows, c_ns = tables["compass"]
+        h = c_head.index("heading_deg")
+        for r, ns in zip(c_rows, c_ns):
+            if r[h]:
+                a = math.radians(float(r[h]))
+                headings.setdefault((ns - start_ns) // 10**9, []).append((math.sin(a), math.cos(a)))
+
+    def heading(sec):
+        """角度不能直接平均（359 度和 1 度的平均是 0 度），所以平均方向向量。"""
+        v = headings.get(sec)
+        if not v:
+            return None
+        return round(math.degrees(math.atan2(sum(x for x, _ in v), sum(y for _, y in v))), 1) % 360
 
     ws = sheet("每秒彙整",
                ["time_s", "time_tw", "lat", "lon", "車速_kmh", "GPS誤差_m",
-                "垂直震動RMS_ms2", "垂直震動最大_ms2", "三軸震動RMS_ms2", "照片1", "照片2", "照片3"],
-               [8, 24, 12, 12, 10, 11, 18, 18, 18, 30, 30, 30])
+                "垂直震動RMS_ms2", "垂直震動最大_ms2", "三軸震動RMS_ms2", "羅盤_度"] + media_head,
+               [8, 24, 12, 12, 10, 11, 18, 18, 18, 10] + ([16, 12] if is_video else [30] * 3))
     gi = {c: gps_head.index(c) for c in ("lat", "lon", "speed_mps", "h_acc_m")}
-    for sec in sorted(set(bins) | set(photos)):
+    for sec in sorted(set(bins) | set(media)):
         begin = start_ns + sec * 10**9
         mid = begin + 5 * 10**8
         # 最接近這一秒中間的 GPS，相差超過 1 秒就留空
@@ -142,7 +172,7 @@ def convert(path):
             shake = [round(math.sqrt(statistics.fmean(x * x for x in v)), 3),
                      round(max(abs(x) for x in v), 3),
                      round(math.sqrt(statistics.fmean(b[1] for b in bins[sec])), 3)]
-        ws.append([sec, cell(ws, taiwan(begin), TIME_FMT), *fix, *shake, *photos.get(sec, [])[:3]])
+        ws.append([sec, cell(ws, taiwan(begin), TIME_FMT), *fix, *shake, heading(sec), *media.get(sec, [])[:3]])
 
     # ---- 原始資料 + 可讀時間 ----
     for name, (header, rows, times) in tables.items():
@@ -168,6 +198,7 @@ def convert(path):
         ("三軸震動", "三軸各自扣掉整趟平均值後的合成 RMS，單位 m/s²"),
         ("手機傾斜（度）", round(tilt, 1)),
         ("重力方向", "用整趟平均計算，錄影中途如果移動過手機，垂直震動會不準"),
+        ("羅盤", "後鏡頭朝向，磁北 0、東 90。車體金屬和磁吸手機架會影響準確度"),
         ("GPS", "每秒彙整取最接近的一筆，相差超過 1 秒則留空"),
     ]:
         ws.append(row)

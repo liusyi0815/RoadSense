@@ -17,8 +17,10 @@ import com.roadsense.collector.session.RecordingSession;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /**
- * 加速度計 + 陀螺儀。在自己的 HandlerThread 收資料，session 不為 null 時才寫檔。
+ * 加速度計 + 陀螺儀（角速度）+ 羅盤。在自己的 HandlerThread 收資料，session 不為 null 時才寫檔。
  */
 public class ImuRecorder implements SensorEventListener {
 
@@ -29,18 +31,23 @@ public class ImuRecorder implements SensorEventListener {
         /** 過去 1 秒 |a| 的標準差 (m/s²)，即去重力後的震動強度近似值。 */
         public final float vibrationRms;
         public final boolean hasGyro;
+        /** 後鏡頭朝向（磁北 0、東 90）；沒有羅盤或還沒有資料時為 null。 */
+        public final Float headingDeg;
 
-        public Stats(int accHz, int gyroHz, float vibrationRms, boolean hasGyro) {
+        public Stats(int accHz, int gyroHz, float vibrationRms, boolean hasGyro, Float headingDeg) {
             this.accHz = accHz;
             this.gyroHz = gyroHz;
             this.vibrationRms = vibrationRms;
             this.hasGyro = hasGyro;
+            this.headingDeg = headingDeg;
         }
     }
 
     private final SensorManager sensorManager;
     private final Sensor accelerometer;
     private final Sensor gyroscope;
+    private final Sensor magnetometer;
+    private final Sensor rotationVector;
     private final MutableLiveData<Stats> stats;
 
     private HandlerThread thread;
@@ -53,11 +60,17 @@ public class ImuRecorder implements SensorEventListener {
     private double magSum = 0.0;
     private double magSqSum = 0.0;
 
+    // 羅盤（只在 sensor 執行緒存取）
+    private final float[] rotationMatrix = new float[9];
+    private Float heading;
+
     public ImuRecorder(Context context) {
         sensorManager = context.getSystemService(SensorManager.class);
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        stats = new MutableLiveData<>(new Stats(0, 0, 0f, gyroscope != null));
+        magnetometer = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+        rotationVector = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        stats = new MutableLiveData<>(new Stats(0, 0, 0f, gyroscope != null, null));
     }
 
     public LiveData<Stats> getStats() {
@@ -79,6 +92,12 @@ public class ImuRecorder implements SensorEventListener {
         if (gyroscope != null) {
             sensorManager.registerListener(this, gyroscope, RecordingConfig.IMU_SAMPLING_PERIOD_US, handler);
         }
+        if (magnetometer != null) {
+            sensorManager.registerListener(this, magnetometer, RecordingConfig.COMPASS_SAMPLING_PERIOD_US, handler);
+        }
+        if (rotationVector != null) {
+            sensorManager.registerListener(this, rotationVector, RecordingConfig.COMPASS_SAMPLING_PERIOD_US, handler);
+        }
     }
 
     public void stop() {
@@ -88,7 +107,8 @@ public class ImuRecorder implements SensorEventListener {
             thread = null;
         }
         windowStartNs = 0L;
-        stats.postValue(new Stats(0, 0, 0f, gyroscope != null));
+        heading = null;
+        stats.postValue(new Stats(0, 0, 0f, gyroscope != null, null));
     }
 
     @Override
@@ -104,8 +124,28 @@ public class ImuRecorder implements SensorEventListener {
         } else if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
             if (s != null) s.gyro.writeLine(event.timestamp + "," + v[0] + "," + v[1] + "," + v[2]);
             gyroCount++;
+        } else if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) {
+            heading = cameraHeading(v);
+        } else if (event.sensor.getType() == Sensor.TYPE_MAGNETIC_FIELD) {
+            if (s != null) {
+                String h = heading != null ? String.format(Locale.US, "%.1f", heading) : "";
+                s.compass.writeLine(event.timestamp + "," + h + "," + v[0] + "," + v[1] + "," + v[2]
+                        + "," + event.accuracy);
+            }
         }
         updateWindow(event.timestamp);
+    }
+
+    /**
+     * 後鏡頭（機身 -Z 軸）投影到水平面後的方位角。用鏡頭方向而不是手機頂端，
+     * 手機直立或傾斜在支架上時才等於行進方向。
+     */
+    private float cameraHeading(float[] rotation) {
+        SensorManager.getRotationMatrixFromVector(rotationMatrix, rotation);
+        double east = -rotationMatrix[2];
+        double north = -rotationMatrix[5];
+        double deg = Math.toDegrees(Math.atan2(east, north)) + 360.0;
+        return (float) (Math.round(deg * 10) / 10.0 % 360.0); // 先四捨五入再取餘數，避免出現 360.0
     }
 
     private void updateWindow(long nowNs) {
@@ -125,7 +165,8 @@ public class ImuRecorder implements SensorEventListener {
                 (int) (accCount / seconds),
                 (int) (gyroCount / seconds),
                 (float) rms,
-                gyroscope != null));
+                gyroscope != null,
+                heading));
         windowStartNs = nowNs;
         accCount = 0;
         gyroCount = 0;
@@ -142,6 +183,8 @@ public class ImuRecorder implements SensorEventListener {
         try {
             o.put("accelerometer", accelerometer != null ? sensorJson(accelerometer) : JSONObject.NULL);
             o.put("gyroscope", gyroscope != null ? sensorJson(gyroscope) : JSONObject.NULL);
+            o.put("magnetometer", magnetometer != null ? sensorJson(magnetometer) : JSONObject.NULL);
+            o.put("rotation_vector", rotationVector != null ? sensorJson(rotationVector) : JSONObject.NULL);
         } catch (JSONException ignored) {
         }
         return o;

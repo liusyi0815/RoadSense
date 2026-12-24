@@ -1,6 +1,6 @@
 # RoadSense
 
-蒐集路面影像、相機 FPS、震動（加速度計/陀螺儀）與 GPS 的 Android APP。
+蒐集路面影片、加速度、角速度、羅盤、GPS 與相機 FPS 的 Android APP。
 
 - 資料蒐集規則：[docs/SPEC.md](docs/SPEC.md)
 - 規則數值：`app/src/main/java/com/roadsense/collector/RecordingConfig.java`
@@ -20,8 +20,9 @@ collector/
 ├── MainActivity.java          畫面、權限；onStart 開始監看、onStop 自動停止錄製
 ├── RecordingConfig.java       所有規則數值
 ├── RecordingViewModel.java    開始/停止錄製、空間檢查
-├── camera/CameraRecorder.java 預覽 + ImageAnalysis：FPS、frames.csv、抽樣 JPEG
-├── sensor/ImuRecorder.java    加速度計/陀螺儀 → acc.csv / gyro.csv、震動 RMS
+├── camera/CameraRecorder.java 預覽 + ImageAnalysis：FPS
+├── camera/VideoEncoder.java   影格編成 MP4，並寫 frames.csv（每一格對應影片第幾秒）
+├── sensor/ImuRecorder.java    加速度/角速度/羅盤 → acc.csv / gyro.csv / compass.csv、震動 RMS
 ├── location/GpsRecorder.java  GPS → gps.csv
 └── session/                   session 資料夾、meta.json、背景 CSV 寫入
 res/layout/activity_main.xml   畫面版面（直向）
