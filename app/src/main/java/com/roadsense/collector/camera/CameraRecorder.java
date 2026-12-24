@@ -228,12 +228,12 @@ public class CameraRecorder {
             if (st.encoder != null) {
                 st.encoder.encode(image, idx, camTs, recvNs);
             } else {
-                st.session.frames.writeLine(
-                        VideoEncoder.csvPrefix(idx, camTs, recvNs, image.getWidth(), image.getHeight()) + ",");
+                st.session.frames.writeLine(VideoEncoder.csvRow(st.session, idx, camTs, recvNs,
+                        image.getWidth(), image.getHeight(), "", ""));
             }
             if (recvNs - st.lastFpsRowNs >= RecordingConfig.STATS_WINDOW_MS * 1_000_000L) {
                 st.lastFpsRowNs = recvNs;
-                st.session.fps.writeLine(recvNs + "," + fps);
+                st.session.fps.writeLine(st.session.time(recvNs) + "," + fps + "," + recvNs);
             }
         }
         image.close();

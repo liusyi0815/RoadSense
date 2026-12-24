@@ -21,7 +21,6 @@ from openpyxl.styles import Font
 
 EXCEL_MAX_ROWS = 1_048_575  # 扣掉標題列
 TAIWAN = timedelta(hours=8)
-TIME_FMT = "yyyy-mm-dd hh:mm:ss.000"
 TEXT_COLUMNS = {"saved_file", "video_file"}
 # 各檔案用來對齊的時間欄位
 TIME_COLUMN = {"acc": "t_ns", "gyro": "t_ns", "gps": "t_ns", "fps": "t_ns", "compass": "t_ns",
@@ -57,7 +56,11 @@ class Source:
         i = header.index(TIME_COLUMN[name])
         if any(not r[i].isdigit() for r in body):
             sys.exit(f"{name}.csv 的時間欄位不是完整整數，可能被 Excel 存檔過。請改用手機上的原始檔。")
-        return header, body, [int(r[i]) for r in body]
+        times = [int(r[i]) for r in body]
+        if "time" in header:  # APP 的手機時間；整理版改用 GPS 校正過的 time_tw
+            j = header.index("time")
+            header, body = header[:j] + header[j + 1:], [r[:j] + r[j + 1:] for r in body]
+        return header, body, times
 
 
 def value(name, text):
@@ -85,7 +88,8 @@ def convert(path):
         clock = "手機時鐘（這次沒有 GPS 資料，無法校正）"
 
     def taiwan(ns):
-        return datetime(1970, 1, 1) + TAIWAN + timedelta(milliseconds=round(ns / 1e6 + offset))
+        t = datetime(1970, 1, 1) + TAIWAN + timedelta(milliseconds=round(ns / 1e6 + offset))
+        return t.strftime("%Y-%m-%d, %H:%M:%S:") + f"{t.microsecond // 1000:03d}"
 
     wb = Workbook(write_only=True)
 
@@ -172,7 +176,7 @@ def convert(path):
             shake = [round(math.sqrt(statistics.fmean(x * x for x in v)), 3),
                      round(max(abs(x) for x in v), 3),
                      round(math.sqrt(statistics.fmean(b[1] for b in bins[sec])), 3)]
-        ws.append([sec, cell(ws, taiwan(begin), TIME_FMT), *fix, *shake, heading(sec), *media.get(sec, [])[:3]])
+        ws.append([sec, taiwan(begin), *fix, *shake, heading(sec), *media.get(sec, [])[:3]])
 
     # ---- 原始資料 + 可讀時間 ----
     for name, (header, rows, times) in tables.items():
@@ -180,7 +184,7 @@ def convert(path):
             title = name if part == 0 else f"{name}_{part // EXCEL_MAX_ROWS + 1}"
             ws = sheet(title, ["time_s", "time_tw"] + header, [10, 24] + [18] * len(header))
             for r, ns in zip(rows[part:part + EXCEL_MAX_ROWS], times[part:part + EXCEL_MAX_ROWS]):
-                out = [cell(ws, round((ns - start_ns) / 1e9, 4), "0.000"), cell(ws, taiwan(ns), TIME_FMT)]
+                out = [cell(ws, round((ns - start_ns) / 1e9, 4), "0.000"), taiwan(ns)]
                 for h, t in zip(header, r):
                     v = value(h, t)
                     out.append(cell(ws, v, "0") if isinstance(v, int) else v)
@@ -193,7 +197,7 @@ def convert(path):
         ("錄影", meta["session_id"]),
         ("長度（秒）", meta["duration_s"]),
         ("time_s", "開始錄製後第幾秒。每秒彙整的 0 代表第 0 到 1 秒"),
-        ("time_tw", "台灣時間，依據：" + clock),
+        ("time_tw", "台灣時間（年-月-日, 時:分:秒:毫秒）。文字格式，計算請用 time_s。依據：" + clock),
         ("垂直震動", "加速度投影到重力方向後扣掉重力，單位 m/s²。沒有做 ISO 2631 頻率加權，不是 aw 或 VDV"),
         ("三軸震動", "三軸各自扣掉整趟平均值後的合成 RMS，單位 m/s²"),
         ("手機傾斜（度）", round(tilt, 1)),

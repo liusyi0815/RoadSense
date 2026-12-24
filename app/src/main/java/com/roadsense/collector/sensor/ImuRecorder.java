@@ -116,24 +116,28 @@ public class ImuRecorder implements SensorEventListener {
         float[] v = event.values;
         RecordingSession s = session;
         if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
-            if (s != null) s.acc.writeLine(event.timestamp + "," + v[0] + "," + v[1] + "," + v[2]);
+            if (s != null) s.acc.writeLine(xyzRow(s, event));
             double mag = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             magSum += mag;
             magSqSum += mag * mag;
             accCount++;
         } else if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
-            if (s != null) s.gyro.writeLine(event.timestamp + "," + v[0] + "," + v[1] + "," + v[2]);
+            if (s != null) s.gyro.writeLine(xyzRow(s, event));
             gyroCount++;
         } else if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) {
             heading = cameraHeading(v);
         } else if (event.sensor.getType() == Sensor.TYPE_MAGNETIC_FIELD) {
             if (s != null) {
                 String h = heading != null ? String.format(Locale.US, "%.1f", heading) : "";
-                s.compass.writeLine(event.timestamp + "," + h + "," + v[0] + "," + v[1] + "," + v[2]
-                        + "," + event.accuracy);
+                s.compass.writeLine(s.time(event.timestamp) + "," + h + "," + v[0] + "," + v[1] + "," + v[2]
+                        + "," + event.accuracy + "," + event.timestamp);
             }
         }
         updateWindow(event.timestamp);
+    }
+
+    private static String xyzRow(RecordingSession s, SensorEvent e) {
+        return s.time(e.timestamp) + "," + e.values[0] + "," + e.values[1] + "," + e.values[2] + "," + e.timestamp;
     }
 
     /**

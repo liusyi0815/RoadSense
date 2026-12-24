@@ -16,16 +16,23 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 
 /**
- * 一次錄製 = 一個資料夾。所有時間欄位 t_ns 都是 SystemClock.elapsedRealtimeNanos() 時基。
+ * 一次錄製 = 一個資料夾。time 欄位給人看，對齊計算用 t_ns；t_ns 都是 SystemClock.elapsedRealtimeNanos() 時基。
  * 檔案格式見 docs/SPEC.md 第 3 節。
  */
 public class RecordingSession {
+    /** 年-月-日, 時:分:秒:毫秒，使用手機的時區。DateTimeFormatter 可以跨執行緒共用。 */
+    private static final DateTimeFormatter TIME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd, HH:mm:ss:SSS", Locale.US);
+
     public final String id;
     public final File dir;
 
@@ -42,12 +49,24 @@ public class RecordingSession {
     private RecordingSession(String id, File dir) throws IOException {
         this.id = id;
         this.dir = dir;
-        frames = new AsyncCsvWriter(new File(dir, "frames.csv"), "frame_idx,cam_ts_ns,recv_ns,width,height,video_file,video_time_s");
-        fps = new AsyncCsvWriter(new File(dir, "fps.csv"), "t_ns,fps");
-        acc = new AsyncCsvWriter(new File(dir, "acc.csv"), "t_ns,ax,ay,az");
-        gyro = new AsyncCsvWriter(new File(dir, "gyro.csv"), "t_ns,gx,gy,gz");
-        compass = new AsyncCsvWriter(new File(dir, "compass.csv"), "t_ns,heading_deg,mx,my,mz,accuracy");
-        gps = new AsyncCsvWriter(new File(dir, "gps.csv"), "t_ns,utc_ms,lat,lon,alt_m,speed_mps,bearing_deg,h_acc_m");
+        frames = new AsyncCsvWriter(new File(dir, "frames.csv"), "time,frame_idx,width,height,video_file,video_time_s,cam_ts_ns,recv_ns");
+        fps = new AsyncCsvWriter(new File(dir, "fps.csv"), "time,fps,t_ns");
+        acc = new AsyncCsvWriter(new File(dir, "acc.csv"), "time,ax,ay,az,t_ns");
+        gyro = new AsyncCsvWriter(new File(dir, "gyro.csv"), "time,gx,gy,gz,t_ns");
+        compass = new AsyncCsvWriter(new File(dir, "compass.csv"), "time,heading_deg,mx,my,mz,accuracy,t_ns");
+        gps = new AsyncCsvWriter(new File(dir, "gps.csv"), "time,lat,lon,alt_m,speed_mps,bearing_deg,h_acc_m,utc_ms,t_ns");
+    }
+
+    /**
+     * 把 t_ns 換成 CSV 的 time 欄位。以按下「開始」時的手機時鐘為準再往後推算，
+     * 所以錄影中途系統校時也不會讓時間跳動。格式裡有逗號，因此要加引號。
+     */
+    public String time(long elapsedNs) {
+        return '"' + formatWall(startWallMs + Math.floorDiv(elapsedNs - startElapsedNs, 1_000_000L)) + '"';
+    }
+
+    private static String formatWall(long wallMs) {
+        return TIME_FORMAT.format(Instant.ofEpochMilli(wallMs).atZone(ZoneId.systemDefault()));
     }
 
     public static File sessionsRoot(Context context) {
@@ -69,14 +88,17 @@ public class RecordingSession {
             JSONObject root = new JSONObject();
             root.put("session_id", id);
             root.put("app_version", BuildConfig.VERSION_NAME);
+            root.put("start_time", formatWall(startWallMs));
             root.put("start_wall_ms", startWallMs);
             root.put("start_wall_iso", isoUtc(startWallMs));
             root.put("start_elapsed_ns", startElapsedNs);
             if (endWallMs != null) {
+                root.put("end_time", formatWall(endWallMs));
                 root.put("end_wall_ms", endWallMs);
                 root.put("end_wall_iso", isoUtc(endWallMs));
                 root.put("duration_s", (endWallMs - startWallMs) / 1000.0);
             }
+            root.put("time_zone", ZoneId.systemDefault().getId());
             root.put("time_base", "SystemClock.elapsedRealtimeNanos");
 
             JSONObject device = new JSONObject();

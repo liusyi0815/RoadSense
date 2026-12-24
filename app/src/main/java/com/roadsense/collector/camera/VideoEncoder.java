@@ -46,12 +46,16 @@ final class VideoEncoder {
     private static final class Frame {
         final long ptsUs;
         final boolean queued;
-        final String csvPrefix;
+        final long frameIdx;
+        final long camTs;
+        final long recvNs;
 
-        Frame(long ptsUs, boolean queued, String csvPrefix) {
+        Frame(long ptsUs, boolean queued, long frameIdx, long camTs, long recvNs) {
             this.ptsUs = ptsUs;
             this.queued = queued;
-            this.csvPrefix = csvPrefix;
+            this.frameIdx = frameIdx;
+            this.camTs = camTs;
+            this.recvNs = recvNs;
         }
     }
 
@@ -138,7 +142,6 @@ final class VideoEncoder {
     void encode(ImageProxy image, long frameIdx, long camTs, long recvNs) {
         if (firstCamTs < 0) firstCamTs = camTs;
         long ptsUs = (camTs - firstCamTs) / 1000;
-        String prefix = csvPrefix(frameIdx, camTs, recvNs, width, height);
         Integer index = null;
         if (error == null && ptsUs > lastPtsUs
                 && image.getWidth() == width && image.getHeight() == height) {
@@ -149,7 +152,7 @@ final class VideoEncoder {
             }
         }
         if (index == null) {
-            pending.add(new Frame(ptsUs, false, prefix));
+            pending.add(new Frame(ptsUs, false, frameIdx, camTs, recvNs));
             return;
         }
         lastPtsUs = ptsUs;
@@ -169,15 +172,22 @@ final class VideoEncoder {
                 copyPlane(src[1], dst[1], width / 2, height / 2);
                 copyPlane(src[2], dst[2], width / 2, height / 2);
             }
-            pending.add(new Frame(ptsUs, true, prefix));
+            pending.add(new Frame(ptsUs, true, frameIdx, camTs, recvNs));
             codec.queueInputBuffer(index, 0, size, ptsUs, 0);
         } catch (RuntimeException e) {
             fail("影片編碼失敗", e);
         }
     }
 
-    static String csvPrefix(long frameIdx, long camTs, long recvNs, int width, int height) {
-        return frameIdx + "," + camTs + "," + recvNs + "," + width + "," + height + ",";
+    /** frames.csv 的一列；沒有錄進影片時 file 和 timeS 留空。 */
+    static String csvRow(RecordingSession session, long frameIdx, long camTs, long recvNs,
+                         int width, int height, String file, String timeS) {
+        return session.time(camTs) + "," + frameIdx + "," + width + "," + height + ","
+                + file + "," + timeS + "," + camTs + "," + recvNs;
+    }
+
+    private void writeRow(Frame f, String file, String timeS) {
+        session.frames.writeLine(csvRow(session, f.frameIdx, f.camTs, f.recvNs, width, height, file, timeS));
     }
 
     /** 寫一個測試值，看 U、V 是不是交錯放在同一塊記憶體（之後會被真正的畫面覆蓋）。 */
@@ -309,7 +319,7 @@ final class VideoEncoder {
 
     private void writeDropped(Frame f) {
         dropped.incrementAndGet();
-        session.frames.writeLine(f.csvPrefix + ",");
+        writeRow(f, "", "");
     }
 
     private void closeSegment() {
@@ -352,8 +362,7 @@ final class VideoEncoder {
         while ((f = pending.peek()) != null && f.ptsUs <= pts) {
             pending.poll();
             if (f.queued && f.ptsUs == pts) {
-                session.frames.writeLine(f.csvPrefix + segmentName + ","
-                        + String.format(Locale.US, "%.6f", inFileUs / 1e6));
+                writeRow(f, segmentName, String.format(Locale.US, "%.6f", inFileUs / 1e6));
                 encoded.incrementAndGet();
             } else {
                 writeDropped(f);

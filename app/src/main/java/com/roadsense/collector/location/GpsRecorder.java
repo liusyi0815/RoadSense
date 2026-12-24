@@ -97,8 +97,7 @@ public class GpsRecorder implements LocationListener {
         RecordingSession s = session;
         if (s != null) {
             StringBuilder sb = new StringBuilder();
-            sb.append(l.getElapsedRealtimeNanos()).append(',');
-            sb.append(l.getTime()).append(',');
+            sb.append(s.time(l.getElapsedRealtimeNanos())).append(',');
             sb.append(l.getLatitude()).append(',');
             sb.append(l.getLongitude()).append(',');
             if (l.hasAltitude()) sb.append(l.getAltitude());
@@ -108,6 +107,8 @@ public class GpsRecorder implements LocationListener {
             if (l.hasBearing()) sb.append(l.getBearing());
             sb.append(',');
             if (l.hasAccuracy()) sb.append(l.getAccuracy());
+            sb.append(',').append(l.getTime());
+            sb.append(',').append(l.getElapsedRealtimeNanos());
             s.gps.writeLine(sb.toString());
         }
         Stats cur = stats.getValue();

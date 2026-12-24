@@ -1,4 +1,4 @@
-# RoadSense 資料蒐集規則（v0.3.0）
+# RoadSense 資料蒐集規則（v0.4.0）
 
 大專生研究計畫用 APP：手機固定在車上，同步蒐集 **路面影片、加速度、角速度、羅盤**，並附帶 GPS 以便把資料對回地圖位置。
 
@@ -30,7 +30,9 @@
 
 ## 2. 時間同步規則（最重要）
 
-- **所有 CSV 的時間欄位 `t_ns` 一律使用 `SystemClock.elapsedRealtimeNanos()` 時基**（開機後經過的奈秒數，不受改時間/時區影響）。
+- **每個 CSV 的第一欄 `time` 是可讀時間**，格式 `年-月-日, 時:分:秒:毫秒`，例如 `2026-12-25, 00:15:16:123`（手機時區）。
+  以按下「開始」時的手機時鐘為準往後推算；手機時鐘可能和 GPS 差約 1 秒，要和其他儀器對時請用 `tools/convert_session.py` 產生的 `time_tw`（已用 GPS 校正）。
+- **最後一欄 `t_ns` 用來精確對齊與計算**，一律使用 `SystemClock.elapsedRealtimeNanos()` 時基**（開機後經過的奈秒數，不受改時間/時區影響）。
   - IMU：`SensorEvent.timestamp`（Android 上即 elapsedRealtime 時基）。
   - GPS：`Location.elapsedRealtimeNanos`。
   - 相機：同時記錄 `cam_ts_ns`（相機感光時間戳）與 `recv_ns`（APP 收到影格的 elapsedRealtime）。
@@ -46,16 +48,17 @@
 /sdcard/Android/data/com.roadsense.collector/files/sessions/
 └── 20261202_143015/          ← 每次按「開始」建立一個 session，名稱 = 開始時間
     ├── meta.json
-    ├── frames.csv   frame_idx,cam_ts_ns,recv_ns,width,height,video_file,video_time_s
-    ├── fps.csv      t_ns,fps
-    ├── acc.csv      t_ns,ax,ay,az
-    ├── gyro.csv     t_ns,gx,gy,gz
-    ├── compass.csv  t_ns,heading_deg,mx,my,mz,accuracy
-    ├── gps.csv      t_ns,utc_ms,lat,lon,alt_m,speed_mps,bearing_deg,h_acc_m
+    ├── frames.csv   time,frame_idx,width,height,video_file,video_time_s,cam_ts_ns,recv_ns
+    ├── fps.csv      time,fps,t_ns
+    ├── acc.csv      time,ax,ay,az,t_ns
+    ├── gyro.csv     time,gx,gy,gz,t_ns
+    ├── compass.csv  time,heading_deg,mx,my,mz,accuracy,t_ns
+    ├── gps.csv      time,lat,lon,alt_m,speed_mps,bearing_deg,h_acc_m,utc_ms,t_ns
     └── video_000.mp4、video_001.mp4…
 ```
 
-- CSV：UTF-8、逗號分隔、第一列為欄名、無單位字串。缺值留空。
+- CSV：UTF-8、逗號分隔、第一列為欄名、無單位字串。缺值留空。`time` 內含逗號，所以有加引號；用程式讀取時請用 CSV 函式庫，不要直接用逗號切開。
+- v0.3.0 以前沒有 `time` 欄位，且 `t_ns` 在第一欄。請依欄名而不是欄位順序讀取。
 - `video_file`、`video_time_s`：這一格在哪個影片檔、從該檔開頭算起第幾秒。兩欄留空代表這一格沒有錄進影片。
 - `compass.csv` 的 `accuracy`：3 高、2 中、1 低、0 不可靠。低於 2 時先把手機在空中畫 8 字校正。
 - v0.2.0 以前的錄影是 `images/*.jpg` 照片，`frames.csv` 欄位為 `saved_file`，且沒有 `compass.csv`。`tools/convert_session.py` 兩種都能轉。
