@@ -62,8 +62,7 @@
 - `video_file`、`video_time_s`：這一格在哪個影片檔、從該檔開頭算起第幾秒。兩欄留空代表這一格沒有錄進影片。
 - `compass.csv` 的 `accuracy`：3 高、2 中、1 低、0 不可靠。低於 2 時先把手機在空中畫 8 字校正。
 - v0.2.0 以前的錄影是 `images/*.jpg` 照片，`frames.csv` 欄位為 `saved_file`，且沒有 `compass.csv`。`tools/convert_session.py` 兩種都能轉。
-- 取出資料：USB 接電腦，用 Android Studio「Device Explorer」或
-  `adb pull /sdcard/Android/data/com.roadsense.collector/files/sessions`
+- 複製到電腦與轉成 Excel 的步驟見 [README](../README.md#把錄影複製到電腦)。
 
 ## 4. 手機安裝規則（實驗 SOP）
 

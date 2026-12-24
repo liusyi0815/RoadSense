@@ -33,3 +33,32 @@ res/layout/activity_main.xml   畫面版面（直向）
 內部共用儲存空間/Android/data/com.roadsense.collector/files/sessions/
 ```
 或 Android Studio → View → Tool Windows → **Device Explorer**。
+
+## 把錄影複製到電腦
+先在 APP 按「停止」，用 USB 接上電腦並解鎖手機。每個資料夾是一次錄影，名稱是開始時間，例如 `20261225_001516`。
+
+**方法一：檔案總管**
+1. 手機下拉通知，點 USB 那一則，選「檔案傳輸」。
+2. 電腦打開「本機」→ 你的手機 → 依上面的路徑進到 `sessions`。
+3. 把整個錄影資料夾複製到電腦。
+
+**方法二：指令一次全部複製**
+
+手機要開啟 USB 偵錯。在 Android Studio 的 Terminal（`Alt + F12`）或 PowerShell 執行：
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\Documents\RoadSense_data" | Out-Null; & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" pull /sdcard/Android/data/com.roadsense.collector/files/sessions "$env:USERPROFILE\Documents\RoadSense_data"
+```
+完成後檔案在「文件\RoadSense_data\sessions」。先確認影片能播放，再刪除手機上的檔案。
+
+## 轉成 Excel
+需要 Python。第一次使用先安裝套件：
+```powershell
+pip install openpyxl
+```
+在專案資料夾執行，把最後的資料夾名稱換成要轉換的錄影（也可以是 `.zip`）：
+```powershell
+python tools/convert_session.py "$env:USERPROFILE\Documents\RoadSense_data\sessions\20261225_001516"
+```
+會在錄影資料夾旁邊產生 `<名稱>_整理版.xlsx`，原始檔不會更動。同名的整理版會被覆蓋。
+
+不要用 Excel 開啟原始 CSV 後再存檔，`t_ns` 會變成 `7.4E+13` 而失去精確度。
